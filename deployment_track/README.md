@@ -2,6 +2,8 @@
 
 Use this runbook to deploy the fork to Oracle Kubernetes Engine (OKE) with OCI Database with PostgreSQL and OCI Cache. Check off each phase in [STATUS.md](STATUS.md) after verifying it. The [example Helm values](values.oke.example.yaml) start with a single LiteLLM proxy pod, a private `ClusterIP` Service, and no ingress. PostgreSQL holds keys, budgets, and spend logs. OCI Cache provides Redis-compatible coordination for live counters. Model response caching stays off.
 
+For the Tokyo test environment, keep one LiteLLM replica and one worker, one PostgreSQL node, and one non-sharded Cache node. Leave autoscaling, database backups, and point-in-time recovery off. Use disposable data only. Review availability and recovery requirements before using this setup for real spend data. See [the verified status](STATUS.md#tokyo-verification-2026-12-11) before repeating any setup steps.
+
 ## 1. Prepare the OCI environment and OKE access
 
 Choose the environment, region, compartment, and resource owners. Reuse an existing OKE cluster and VCN if they meet the requirements. Confirm that managed PostgreSQL, OCI Cache, and the intended Generative AI model are available in the selected regions. Check quotas, expected monthly cost, tagging, and backup requirements before provisioning. An OKE managed Linux node pool is a straightforward starting point. Leave room for the migration Job and rolling upgrades in addition to the proxy, which requests 1 CPU and 4 GiB by default.
@@ -26,7 +28,7 @@ Reuse the namespace if it already exists and is intended for this release. Confi
 
 Create or reuse an OCI Database with PostgreSQL system with a private **writer** endpoint. Record the writer FQDN, port, PostgreSQL version, backup schedule, and restore owner in the private deployment record. Download the CA certificate from the system's connection details. Use the FQDN and certificate for TLS hostname verification.
 
-From an authorized private client, use the PostgreSQL administrator only to create a dedicated application login and database. For a fresh database, the following `psql` session makes the application login the owner so the chart's migration Job can create tables and indexes. Choose the password through your secret-management process when prompted.
+From an authorized private client, use the PostgreSQL administrator only to create a dedicated application login and database. For a fresh database, the following `psql` session makes the application login the owner so the chart's migration Job can create tables and indexes. Choose the password through your secret-management process when prompted. On PostgreSQL 17, if the administrator cannot `SET ROLE` to the new login, grant it the `SET` option temporarily before `CREATE DATABASE`, then revoke the `SET` option after creation.
 
 ```sql
 CREATE ROLE litellm_app LOGIN;

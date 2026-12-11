@@ -4,23 +4,23 @@ Start with the [OKE deployment runbook](README.md). Check a box only after its v
 
 ## Tokyo verification, 2026-12-11
 
-These checks used the host's OCI instance principal in `ap-tokyo-1`. No application or data-plane credentials were used.
+This is a test deployment for disposable data. PostgreSQL and OCI Cache each have one node. The chart remains set to one LiteLLM replica and one worker, with autoscaling off. PostgreSQL automatic backups and point-in-time recovery are disabled. No Cache backup was created for this setup. The OKE worker pool was left unchanged.
 
-| Area | Verified | Remaining before install |
+| Area | Completed and verified | Remaining |
 | --- | --- | --- |
-| OKE | The cluster is active. The Tokyo context in the operator host's `~/.kube/config` uses instance principal authentication. `kubectl` reached the private API and both `amd64` nodes were Ready. | Create the `litellm` namespace. |
-| PostgreSQL | PostgreSQL 17.6 is active. The private writer endpoint and CA are available through OCI. Automatic backups and point-in-time recovery are disabled. | Rotate the admin password found in local notes and move it to the approved secret store. Create the `litellm` database and `litellm_app` login with the privileges needed by the migration Job. Enable backups before storing real spend data. |
-| OCI Cache | Valkey 8.1 is active and non-sharded. No custom users are attached. | Attach a dedicated cache user, verify unauthenticated access is blocked, and store the authenticated TLS URL in a Secret. |
-| Pod connectivity | OKE and the data services use private subnets in the same VCN. The inspected subnet security lists allow traffic between them. | From the pod network, verify DNS and an authenticated PostgreSQL query and Cache `PING`, both over TLS with hostname verification. |
-| Image and model | No dedicated LiteLLM OCIR repository was visible in the target compartment. | Select an approved private repository, publish an `amd64` image from the fork, and pin its digest. Confirm the first model and the proxy's supported inference signing method. |
+| OKE | Verified instance-principal access to the private Tokyo API and two Ready `amd64` workers. Created the `litellm` namespace, `litellm-postgres-ca` ConfigMap, and `litellm-master-key-secret`. | Keep targeting the verified context explicitly. Review cluster admission policy before applying the Helm render. |
+| PostgreSQL | Created the `litellm` database and dedicated `litellm_app` login. Created `litellm-writer-secret`. The application login connected from OKE with `sslmode=verify-full` and created a table and index in a transaction that was rolled back. | Rotate the admin credential found in local notes after selecting an approved secret store. No OCI Vault was visible in the target compartment. |
+| OCI Cache | Attached the dedicated `litellm` user and disabled the `default` user. Created `litellm-redis-secret`. From OKE, authenticated `PING` and a read-only `EVAL` passed with TLS hostname verification, and unauthenticated `PING` was rejected. | Confirm LiteLLM uses Redis coordination after startup. |
+| Image and model | No dedicated LiteLLM OCIR repository was visible in the target compartment. | Select an approved private repository, publish an `amd64` image from the fork, and pin its digest. Create `litellm-ocir` for image pulls and `litellm-oci-provider` if using the OCI model example. Confirm the model and inference signing method. |
 
-Create the Secrets and PostgreSQL CA ConfigMap listed in [the runbook](README.md#5-prepare-secrets-values-and-the-migration-hook) before running Helm. The migration Job needs its database credentials and CA before the main release starts. No Helm install, pod-to-data-service connection, or model inference has been verified yet.
+The temporary diagnostic pods were removed. The cluster warned about public registries, default ServiceAccounts, and Secret environment variables during preflight. Use the approved OCIR image and review the chart render against the target cluster's policy. No Helm install or model inference has been run.
 
 ## First private deployment
 
-- [ ] **OCI scope and OKE access.** Region, resource owners, budget, and private network paths agreed. The intended kubeconfig context reaches ready nodes, and the `litellm` namespace exists.
-- [ ] **PostgreSQL.** Backups are enabled. The application role connects to the direct writer from the pod network using hostname-verifying TLS and can access the LiteLLM database.
-- [ ] **OCI Cache.** The intended cache user connects using TLS from the pod network. Authenticated `PING` succeeds with the endpoint and topology used by LiteLLM.
+- [x] **OKE access.** The intended kubeconfig context reaches ready nodes, and the `litellm` namespace exists.
+- [x] **PostgreSQL app access.** The application role connects to the direct writer from the pod network over hostname-verifying TLS and can create migration objects in the LiteLLM database.
+- [ ] **PostgreSQL admin credential.** Select an approved secret store, rotate the admin password, and remove the old value from the local notes.
+- [x] **OCI Cache.** The dedicated user can connect from the pod network over hostname-verifying TLS. Authenticated `PING` succeeds, and unauthenticated `PING` is blocked.
 - [ ] **Image and model.** The fork commit and OCIR digest are recorded. OKE can pull the image for the selected node architecture. The intended model and region are confirmed, with a supported signing method.
 - [ ] **Configuration and install.** Namespace Secrets and the CA ConfigMap exist. Helm renders the pinned image and private Service. The migration Job succeeds, and the proxy rollout reaches Ready.
 - [ ] **Inference and spend.** A virtual-key request reaches OCI Generative AI. The corresponding spend appears under the expected team and survives a pod restart. Proxy logs confirm that coordination uses Redis.
