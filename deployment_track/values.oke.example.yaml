@@ -1,0 +1,71 @@
+image:
+  repository: region.ocir.io/namespace/litellm
+  tag: replace-with-fork-commit
+  digest: ""
+imagePullSecrets:
+  - name: litellm-ocir
+
+monolith:
+  enabled: true
+
+ingress:
+  enabled: false
+
+masterKey:
+  secretName: litellm-master-key-secret
+  secretKey: master-key
+
+database:
+  writer:
+    host: postgres.example.invalid
+    port: 5432
+    dbname: litellm
+    sslMode: verify-full
+    sslRootCert: /etc/litellm/postgres-ca/ca.crt
+    passwordSecret:
+      name: litellm-writer-secret
+      usernameKey: username
+      passwordKey: password
+
+redis:
+  cluster: false
+  passwordSecret:
+    name: litellm-redis-secret
+    urlKey: redis-url
+
+migrationJob:
+  enabled: true
+  volumes:
+    - name: postgres-ca
+      configMap:
+        name: litellm-postgres-ca
+  volumeMounts:
+    - name: postgres-ca
+      mountPath: /etc/litellm/postgres-ca
+      readOnly: true
+
+gateway:
+  replicaCount: 1
+  numWorkers: 1
+  hpa:
+    enabled: false
+  service:
+    type: ClusterIP
+  envSecrets:
+    - litellm-oci-provider
+  volumes:
+    - name: postgres-ca
+      configMap:
+        name: litellm-postgres-ca
+  volumeMounts:
+    - name: postgres-ca
+      mountPath: /etc/litellm/postgres-ca
+      readOnly: true
+  config:
+    proxy_config:
+      model_list:
+        - model_name: oci-chat
+          litellm_params:
+            model: oci/replace-with-chat-model
+      litellm_settings:
+        cache: false
