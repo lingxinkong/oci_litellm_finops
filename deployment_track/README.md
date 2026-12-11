@@ -70,11 +70,13 @@ Create or sync these objects in namespace `litellm` **before** the Helm install.
 | Secret `litellm-master-key-secret` | `master-key`, a generated LiteLLM admin key. Keep it stable across redeployments. |
 | Secret `litellm-writer-secret` | `username` and `password` for `litellm_app`. |
 | Secret `litellm-redis-secret` | `redis-url`, the complete TLS connection URL from step 3. |
-| Secret `litellm-oci-provider` | For API-key signing, `OCI_REGION`, `OCI_COMPARTMENT_ID`, `OCI_TENANCY`, `OCI_USER`, `OCI_FINGERPRINT`, and the PEM in `OCI_KEY`. |
+| Secret `litellm-oci-provider` | Only for an OCI model configured in the Helm values. For API-key signing, use `OCI_REGION`, `OCI_COMPARTMENT_ID`, `OCI_TENANCY`, `OCI_USER`, `OCI_FINGERPRINT`, and the PEM in `OCI_KEY`. |
 | Secret `litellm-ocir` | `.dockerconfigjson` with private registry pull credentials. Use type `kubernetes.io/dockerconfigjson`. |
 | ConfigMap `litellm-postgres-ca` | `ca.crt` containing the PostgreSQL CA certificate. This is mounted in both the proxy and the migration Job. |
 
 Copy [the example values](values.oke.example.yaml) to a private location and update the OCIR repository, tag, digest, PostgreSQL writer FQDN and port, and model ID. Check the [chart values](../litellm/deploy/helm/litellm/values.yaml) if you change Secret names, placement, or resource requests. Ensure that any policies, ConfigMaps, credentials, or ServiceAccount used by the migration Job already exist. The Helm pre-install hook runs before the release's ordinary resources are created.
+
+To install before choosing a model, remove the `litellm-oci-provider` entry under `gateway.envSecrets`. Set `gateway.config.proxy_config.model_list` to `[]` and set `gateway.config.proxy_config.general_settings.store_model_in_db` to `true`. Keep the PostgreSQL, Redis, registry, and master-key Secret references. Use the private Admin UI to add a model later. The proxy cannot serve inference until you add one.
 
 For example, set `POSTGRES_CA_FILE` to the local path of the downloaded CA and create the ConfigMap:
 
@@ -83,7 +85,7 @@ kubectl --context "$CONTEXT" -n litellm create configmap litellm-postgres-ca \
   --from-file=ca.crt="$POSTGRES_CA_FILE"
 ```
 
-Set `VALUES_FILE` to the path of your completed values file. Stop if lint or render fails. Inspect the output for the pinned image on both workloads, expected Secret references, CA mounts, one proxy replica, and no public Service or Ingress.
+Set `VALUES_FILE` to the path of your completed values file. Set `KUBECONFIG` and `CONTEXT` to the intended cluster configuration and context. On the Windows operator host, use `$HOME/.kube/config` rather than the machine-wide `KUBECONFIG`, which can point to another cluster. Stop if lint or render fails. Inspect the output for the pinned image on both workloads, expected Secret references, CA mounts, one proxy replica, and no public Service or Ingress.
 
 ```bash
 CHART=litellm/deploy/helm/litellm
@@ -113,7 +115,7 @@ kubectl --context "$CONTEXT" -n litellm get events --sort-by=.lastTimestamp
 kubectl --context "$CONTEXT" -n litellm port-forward svc/litellm-litellm 4000:4000
 ```
 
-From a second terminal, check that `curl --fail http://127.0.0.1:4000/health/readiness` succeeds. Sign in at `http://127.0.0.1:4000/ui` with the admin key. Create a disposable team and virtual key scoped to `oci-chat`, with a small test budget and an RPM limit. Load the virtual key into `LITELLM_TEST_KEY` without printing it or putting it in shell history. With shell tracing off, make one real model request:
+From a second terminal, check that `curl --fail http://127.0.0.1:4000/health/readiness` succeeds. Sign in at `http://127.0.0.1:4000/ui` with the admin key. If you installed with an empty model list, add your first model in the UI before testing inference. Create a disposable team and virtual key scoped to the configured model, with a small test budget and an RPM limit. The request below uses the example model alias `oci-chat`. Load the virtual key into `LITELLM_TEST_KEY` without printing it or putting it in shell history. With shell tracing off, make one real model request:
 
 ```bash
 printf 'Authorization: Bearer %s\n' "${LITELLM_TEST_KEY:?Load the disposable virtual key first}" |
